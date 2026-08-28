@@ -591,6 +591,8 @@ impl<'a, 'd> EspBtpGattPeripheral<'a, 'd> {
         let params = BleAdvParams {
             conn_mode: BLE_GAP_CONN_MODE_UND as u8,
             disc_mode: BLE_GAP_DISC_MODE_GEN as u8,
+            itvl_min: 0xa0,  // 160 * 0.625ms = 100ms minimum advertising interval
+            itvl_max: 0xa0,  // 160 * 0.625ms = 100ms maximum advertising interval
             ..Default::default()
         };
 
