@@ -193,6 +193,21 @@ impl NetCtl for EspMatterWifiCtl<'_> {
                 wifi.start().await.map_err(to_net_error)?;
             }
 
+            // ESP32-C5 only: the 5 GHz + BLE coexistence path has a known
+            // baseband bug (espressif/esp-idf#16059) that makes the WiFi scan/
+            // connect fail with ESP_FAIL right after BLE commissioning, with the
+            // `(BB)enable busy check(0x18)` signature. The C5 defaults to
+            // `WIFI_BAND_MODE_AUTO` (2.4G + 5G); forcing 2.4G-only sidesteps the
+            // broken 5G path. Must run after `esp_wifi_start` (the API returns
+            // `ESP_ERR_WIFI_NOT_STARTED` otherwise) and before `esp_wifi_connect`.
+            #[cfg(esp32c5)]
+            esp!(unsafe {
+                esp_idf_svc::sys::esp_wifi_set_band_mode(
+                    esp_idf_svc::sys::wifi_band_mode_t_WIFI_BAND_MODE_2G_ONLY,
+                )
+            })
+            .map_err(to_net_error)?;
+
             result = Self::connect_with_config(&mut wifi, &self.sysloop).await;
 
             if result.is_ok() {
