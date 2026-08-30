@@ -78,8 +78,29 @@ impl NetCtl for EspMatterWifiCtl<'_> {
         let mut wifi = self.wifi.lock().await;
 
         if !wifi.is_started().map_err(to_net_error)? {
+            // `esp_wifi_scan_start` requires STA (or APSTA) mode; in pure AP
+            // mode it returns ESP_FAIL. Without an explicit configuration the
+            // driver can come up in AP mode, so force Client (STA) mode here
+            // before starting, mirroring `connect()`. The SSID/password are
+            // irrelevant for a passive scan.
+            let conf = Client(ClientConfiguration::default());
+            wifi.set_configuration(&conf).map_err(to_net_error)?;
             wifi.start().await.map_err(to_net_error)?;
         }
+
+        // ESP32-C5 only: same 5 GHz + BLE coexistence bug (esp-idf#16059) that
+        // affects `connect()` also blocks the WiFi scan from completing under
+        // concurrent commissioning. The scan hangs with the
+        // `(BB)enable busy check(0x18)` signature and never returns, causing
+        // the controller to time out. Force 2.4 GHz-only after `esp_wifi_start`
+        // (required by the API) and before `esp_wifi_scan_start`.
+        #[cfg(esp32c5)]
+        esp!(unsafe {
+            esp_idf_svc::sys::esp_wifi_set_band_mode(
+                esp_idf_svc::sys::wifi_band_mode_t_WIFI_BAND_MODE_2G_ONLY,
+            )
+        })
+        .map_err(to_net_error)?;
 
         for ap in wifi.scan().await.map_err(to_net_error)? {
             if network
